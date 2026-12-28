@@ -1,4 +1,4 @@
-function cerrarTira(){const t=$('#tira');if(!t||t.classList.contains('oculto'))return;t.querySelectorAll('.medio').forEach(soltar);<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
@@ -122,6 +122,7 @@ dialog h2{font-size:1.25rem}
 .toma .medio video{width:100%;height:100%;object-fit:contain;background:#000}
 .toma.con-mandos .leyenda{bottom:calc(84px + env(safe-area-inset-bottom))}
 .toma.con-mandos .carril{bottom:calc(150px + env(safe-area-inset-bottom))}
+.toma .medio .yt{width:100%;height:100%}
 .toma .medio iframe{width:100%;height:100%;max-height:calc(100% - 150px);border:0}
 .toma .medio audio{width:calc(100% - 100px);margin-right:70px}
 .toma .medio .doc{text-align:center;padding:24px}.toma .medio .doc svg{width:72px;height:72px}
@@ -153,9 +154,9 @@ dialog h2{font-size:1.25rem}
 <div id="tira" class="oculto" aria-label="Piezas una a una"></div>
 
 <dialog id="dCarpeta"><form method="dialog" id="fCarpeta">
-  <h2 id="dCarpetaTitulo">Añadir carpeta de Drive</h2>
-  <label class="campo" id="campoEnlace">Enlace de la carpeta en Drive<input name="enlace" required autocomplete="off" inputmode="url" placeholder="https://drive.google.com/drive/folders/…"></label>
-  <label class="campo">Nombre en la aplicación (opcional)<input name="nombre" maxlength="120" autocomplete="off" placeholder="El de la carpeta en Drive"></label>
+  <h2 id="dCarpetaTitulo">Añadir lista de YouTube o carpeta de Drive</h2>
+  <label class="campo" id="campoEnlace">Enlace de la lista de YouTube o de la carpeta de Drive<input name="enlace" required autocomplete="off" inputmode="url" placeholder="https://www.youtube.com/playlist?list=…"></label>
+  <label class="campo">Nombre en la aplicación (opcional)<input name="nombre" maxlength="120" autocomplete="off" placeholder="El que tenga en YouTube o en Drive"></label>
   <div class="campo">Color de la etiqueta<div class="colores" id="colores"></div></div>
   <div class="acciones">
     <button type="button" class="boton peligro izq oculto" id="quitarCarpeta">Quitar de la aplicación</button>
@@ -247,6 +248,38 @@ async function leerCarpeta(id){let files=[],pag='';
   const lectura={t:Date.now(),files};guarda.poner('lectura:'+id,lectura);return lectura;}
 async function datosCarpeta(id){return(await api(`${API}/${id}?fields=id,name,webViewLink&supportsAllDrives=true`)).json();}
 
+/* ---------- YouTube: los vídeos de una lista de reproducción, sin clave ni inicio de sesión ---------- */
+function listaDeYouTube(t){t=t.trim();if(!/youtu\.?be/i.test(t))return null;
+  let m=t.match(/[?&]list=([\w-]{10,})/);if(m)return{lista:m[1]};
+  m=t.match(/\/channel\/(UC[\w-]{20,})/);if(m)return{lista:'UU'+m[1].slice(2)};
+  return{error:/\/@|\/c\/|\/user\//.test(t)?'Para añadir un canal entero, pega el enlace de una de sus listas de reproducción o el del canal con su identificador (youtube.com/channel/UC…).':'Ese enlace es de un solo vídeo. Pega el enlace de una lista de reproducción.'};}
+let ytApi;
+function cargarYT(){return ytApi||(ytApi=new Promise((ok,ko)=>{if(window.YT?.Player)return ok();const antes=window.onYouTubeIframeAPIReady;
+  window.onYouTubeIframeAPIReady=()=>{antes?.();ok();};const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';
+  s.onerror=()=>{ytApi=null;ko(new Error('No hay conexión con YouTube. Comprueba la red.'))};document.head.append(s);}));}
+async function idsDeLista(lista){await cargarYT();
+  return new Promise((ok,ko)=>{const caja=document.createElement('div');caja.style.cssText='position:fixed;left:-9999px;top:0;width:200px;height:200px';caja.setAttribute('aria-hidden','true');
+    const d=document.createElement('div');caja.append(d);document.body.append(caja);let p,hecho=false;
+    const fin=(v,e)=>{if(hecho)return;hecho=true;clearInterval(iv);clearTimeout(to);try{p.destroy()}catch{}caja.remove();e?ko(e):ok(v);};
+    const mirar=()=>{try{const l=p.getPlaylist?.();if(l&&l.length)fin(l);}catch{}};
+    const iv=setInterval(mirar,300),to=setTimeout(()=>fin(null,new Error('YouTube no ha devuelto la lista. Comprueba que el enlace es de una lista pública o no listada.')),15000);
+    p=new YT.Player(d,{width:200,height:200,playerVars:{listType:'playlist',list:lista},events:{onReady:mirar,onStateChange:mirar}});});}
+async function leerLista(lista){const ids=await idsDeLista(lista),antes=new Map(guarda.leer('lectura:'+lista,{files:[]}).files.map(f=>[f.id,f]));
+  const files=new Array(ids.length);let i=0;
+  await Promise.all(Array.from({length:6},async()=>{while(i<ids.length){const n=i++,id=ids[n],a=antes.get(id);let name=a&&!a.sinDatos?a.name:'',canal=a?.description||'';
+    if(!name){try{const r=await fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://www.youtube.com/watch?v='+id));if(r.ok){const j=await r.json();name=j.title;canal=j.author_name||'';}}catch{}}
+    files[n]={id,yt:true,name:name||'Vídeo sin título público',sinDatos:!name,description:canal,mimeType:'video/youtube',thumbnailLink:`https://i.ytimg.com/vi/${id}/hqdefault.jpg`,webViewLink:'https://youtu.be/'+id};}}));
+  const lectura={t:Date.now(),files};guarda.poner('lectura:'+lista,lectura);return lectura;}
+async function reproducirYT(m,f){const aviso=txt=>{if(m.isConnected&&m.dataset.puesto){soltar(m);m.innerHTML=`<div class="doc">${ICONOS.video}<p>${txt}</p></div>`;}};
+  try{await cargarYT();}catch(e){return aviso(esc(e.message));}
+  const d=m.querySelector('.yt div');if(!d||!m.isConnected||!m.dataset.puesto)return;
+  m._yt=new YT.Player(d,{width:'100%',height:'100%',videoId:f.id,playerVars:{autoplay:1,playsinline:1,rel:0},events:{
+    onReady:e=>{e.target.playVideo();setTimeout(()=>{try{if(!m._yt||!m.isConnected||[1,3].includes(e.target.getPlayerState()))return;
+      e.target.mute();e.target.playVideo();
+      m.insertAdjacentHTML('beforeend',`<button class="boton" data-accion="sonido" data-id="${esc(f.id)}" style="position:absolute;top:calc(64px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);color:#1B2A33;background:#fff">Activar el sonido</button>`);}catch{}},1800);},
+    onStateChange:e=>{if(e.data===0){const s=m.closest('.toma').nextElementSibling;if(s?.classList.contains('toma'))s.scrollIntoView({behavior:'smooth'});}},
+    onError:()=>aviso('Este vídeo no se puede ver fuera de YouTube. Ábrelo allí con el botón «YouTube».')}});}
+
 /* ---------- Navegación: #/c/idRaiz/idSub/idSub… ---------- */
 let estado={ruta:[],filtro:'todo',q:'',orden:'nombre',lectura:null}, piezaActual=null, urlAudio=null, carpetaEditada=null;
 const nombres=()=>guarda.leer('nombres',{});
@@ -266,30 +299,32 @@ const botonConectar=txt=>`<div class="vacio"><h2>${cliente()?'Conecta con Drive'
 function pintarInicio(){
   cabecera('Medios de las noveli@s','Albardinales',false);
   const cs=carpetas();let h='';
-  if(!cliente())h+=botonConectar('La aplicación necesita un identificador de cliente de Google para poder leer tus carpetas. Se crea una sola vez en Google Cloud.');
-  else if(!conectado())h+=botonConectar('Los archivos están en tu Drive. Conecta para ver las carpetas al día; mientras tanto se muestra la última lectura.');
+  if(cs.some(c=>!c.yt)){
+    if(!cliente())h+=botonConectar('Para leer las carpetas de Drive hace falta un identificador de cliente de Google. Se crea una sola vez en Google Cloud. Las listas de YouTube funcionan sin él.');
+    else if(!conectado())h+=botonConectar('Conecta para ver las carpetas de Drive al día; mientras tanto se muestra la última lectura.');
+  }
   if(cs.length)h+=`<ul class="cajas" style="margin-top:14px">`+cs.map(c=>{const l=guarda.leer('lectura:'+c.id,null);
-    return `<li><a class="caja" href="#/c/${esc(c.id)}" style="--c:${esc(c.color)};color:inherit;text-decoration:none"><span class="banda"></span><span class="cuerpo"><h2 style="padding-right:50px">${esc(c.nombre)}</h2><span class="recuento">${l?recuento(l.files):'Sin leer todavía'}</span></span>${l?`<span class="sello" aria-hidden="true">${l.files.length}</span>`:''}</a><button class="boton" data-editar="${esc(c.id)}" style="margin-top:6px;border-width:1px">Cambiar nombre o quitar</button></li>`;}).join('')+`</ul>`;
-  else if(cliente()&&conectado())h+=`<div class="vacio"><h2>Añade las carpetas de las noveli@s</h2><p>Abre la carpeta en Drive, copia su enlace y pégalo aquí. La aplicación mostrará sus imágenes, audios, vídeos y documentos.</p><button class="boton principal" data-nueva>${ICONOS.mas}Añadir carpeta de Drive</button></div>`;
-  h+=`<p class="aviso">Los archivos se guardan y se comparten en Google Drive. La aplicación solo los lee: para subir, mover o borrar, usa Drive. El material de Albardinales está hecho con herramientas de IA.</p>`;
-  if(cs.length||!conectado())h+=`<button class="boton principal flotante" data-nueva>${ICONOS.mas}Añadir carpeta</button>`;
+    return `<li><a class="caja" href="#/c/${esc(c.id)}" style="--c:${esc(c.color)};color:inherit;text-decoration:none"><span class="banda"></span><span class="cuerpo"><h2 style="padding-right:50px">${esc(c.nombre)}</h2><span class="recuento">${l?recuento(l.files):(c.yt?'Lista de YouTube':'Sin leer todavía')}</span></span>${l?`<span class="sello" aria-hidden="true">${l.files.length}</span>`:''}</a><button class="boton" data-editar="${esc(c.id)}" style="margin-top:6px;border-width:1px">Cambiar nombre o quitar</button></li>`;}).join('')+`</ul>`;
+  else h+=`<div class="vacio"><h2>Añade las listas de las noveli@s</h2><p>Copia en YouTube el enlace de una lista de reproducción y pégalo aquí: sus vídeos se verán uno a uno, a pantalla completa. Las imágenes, audios y documentos pueden seguir en carpetas de Drive.</p><button class="boton principal" data-nueva>${ICONOS.mas}Añadir lista de YouTube</button></div>`;
+  h+=`<p class="aviso">Los vídeos están en YouTube y el resto de archivos en Google Drive. La aplicación solo los muestra: para subir, cambiar o borrar, usa YouTube o Drive. El material de Albardinales está hecho con herramientas de IA.</p>`;
+  if(cs.length)h+=`<button class="boton principal flotante" data-nueva>${ICONOS.mas}Añadir lista o carpeta</button>`;
   $('#vista').innerHTML=h;
 }
 
 async function pintarCarpeta(forzar){
   const id=estado.ruta.at(-1),raiz=carpetas().find(c=>c.id===estado.ruta[0]),ns=nombres();
   const nombre=estado.ruta.length===1?raiz.nombre:(ns[id]||'Carpeta');
-  cabecera(nombre,estado.ruta.length>1?[raiz.nombre,...estado.ruta.slice(1,-1).map(i=>ns[i]||'…')].join(' / '):'En Google Drive',true);
+  cabecera(nombre,estado.ruta.length>1?[raiz.nombre,...estado.ruta.slice(1,-1).map(i=>ns[i]||'…')].join(' / '):raiz.yt?'En YouTube':'En Google Drive',true);const esYT=!!raiz.yt;
   let lectura=guarda.leer('lectura:'+id,null),aviso='';
-  if(conectado()&&(forzar||!lectura||Date.now()-lectura.t>5*60000)){
-    if(!lectura)$('#vista').innerHTML='<div class="vacio"><p>Leyendo la carpeta de Drive…</p></div>';
-    try{lectura=await leerCarpeta(id);if(forzar)avisar('Carpeta al día');}
+  if((esYT?navigator.onLine:conectado())&&(forzar||!lectura||Date.now()-lectura.t>(esYT?30:5)*60000)){
+    if(!lectura)$('#vista').innerHTML=`<div class="vacio"><p>${esYT?'Leyendo la lista de YouTube…':'Leyendo la carpeta de Drive…'}</p></div>`;
+    try{lectura=await(esYT?leerLista(id):leerCarpeta(id));if(forzar)avisar(esYT?'Lista al día':'Carpeta al día');}
     catch(e){if(!(e instanceof SinSesion)){aviso=e.message;if(!navigator.onLine)aviso='Sin conexión: se muestra la última lectura.';}}
     if(id!==estado.ruta.at(-1))return;
   }
   estado.lectura=lectura;
   let h='';
-  if(!conectado())h+=botonConectar(lectura?`Se muestra la lectura del ${fecha(lectura.t)}. Conecta para verla al día.`:'Conecta para leer esta carpeta.');
+  if(!esYT&&!conectado())h+=botonConectar(lectura?`Se muestra la lectura del ${fecha(lectura.t)}. Conecta para verla al día.`:'Conecta para leer esta carpeta.');
   if(aviso)h+=`<div class="vacio" style="margin-bottom:12px"><p>${esc(aviso)}</p></div>`;
   if(lectura){
     lectura.files.forEach(f=>tipoDe(f)==='carpeta'&&recordarNombre(f.id,f.name));
@@ -309,8 +344,8 @@ async function pintarCarpeta(forzar){
     else if(!lista.length&&!(subsV.length&&estado.filtro==='todo'))h+=`<div class="vacio"><p>Ningún archivo coincide.</p></div>`;
     else h+=`<ul class="rejilla">`+lista.map(f=>{const t=tipoDe(f),cap=capituloDe(f.name);
       return `<li><button class="pieza" data-pieza="${esc(f.id)}"><span class="vista">${f.thumbnailLink&&navigator.onLine?`<img src="${esc(f.thumbnailLink)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:''}<span style="position:absolute;${f.thumbnailLink&&navigator.onLine?'right:6px;bottom:6px;width:22px;height:22px;background:var(--papel);border-radius:2px;padding:2px;display:flex':'position:static;width:44px;height:44px;display:flex'}">${ICONOS[t].replace('<svg','<svg style="width:100%;height:100%"')}</span>${cap!=null?`<span class="cap">Cap. ${cap}</span>`:''}</span><span class="pie"><span class="nombre">${esc(f.name)}</span><span class="dato">${[TIPOS[t][0],tamano(+f.size)].filter(Boolean).join(', ')}</span></span></button></li>`;}).join('')+`</ul>`;
-    h+=`<p class="aviso">Leída el ${fecha(lectura.t)}. Para subir o cambiar archivos, abre la carpeta en Drive.</p>`;
-    $('#vista').innerHTML=h+`<a class="boton principal flotante" id="abrirCarpeta" target="_blank" rel="noopener" style="text-decoration:none" href="https://drive.google.com/drive/folders/${esc(id)}">Abrir carpeta en Drive</a>`;
+    h+=`<p class="aviso">Leída el ${fecha(lectura.t)}. ${esYT?'Para subir o cambiar vídeos, abre la lista en YouTube. Se muestran como mucho 200 vídeos por lista.':'Para subir o cambiar archivos, abre la carpeta en Drive.'}</p>`;
+    $('#vista').innerHTML=h+`<a class="boton principal flotante" id="abrirCarpeta" target="_blank" rel="noopener" style="text-decoration:none" href="${esYT?'https://www.youtube.com/playlist?list=':'https://drive.google.com/drive/folders/'}${esc(id)}">${esYT?'Abrir lista en YouTube':'Abrir carpeta en Drive'}</a>`;
     if(foco){const b=$('#buscar');b.focus();b.setSelectionRange(b.value.length,b.value.length);}
   }else $('#vista').innerHTML=h;
 }
@@ -321,7 +356,8 @@ const ICO={compartir:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
   ficha:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
   drive:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>'};
 function medioDe(f){const t=tipoDe(f),grande=f.thumbnailLink?f.thumbnailLink.replace(/=s\d+$/,'=s1600'):'',enLinea=navigator.onLine;
-  return t==='imagen'&&grande&&enLinea?`<img src="${esc(grande)}" alt="${esc(f.name)}" referrerpolicy="no-referrer">`
+  return f.yt?(enLinea?'<div class="yt"><div></div></div>':`<div class="doc">${ICONOS.video}<p>Sin conexión: no se puede ver el vídeo.</p></div>`)
+    :t==='imagen'&&grande&&enLinea?`<img src="${esc(grande)}" alt="${esc(f.name)}" referrerpolicy="no-referrer">`
     :t==='video'&&enLinea&&conectado()?`<video playsinline controls preload="auto"></video>`
     :t==='video'&&enLinea?`<iframe src="https://drive.google.com/file/d/${esc(f.id)}/preview" title="${esc(f.name)}" allow="autoplay; fullscreen"></iframe>`
     :t==='audio'&&enLinea&&conectado()?`<div class="doc">${ICONOS.audio}<audio controls preload="auto" style="display:block;width:min(260px,70vw);margin:18px auto 0"></audio></div>`
@@ -332,8 +368,8 @@ function medioDe(f){const t=tipoDe(f),grande=f.thumbnailLink?f.thumbnailLink.rep
    si no, se descarga entero antes de empezar. */
 const rutaMedio=id=>new URL('drive-medio/'+id,location.href).href;
 function avisarSesionAlSW(){navigator.serviceWorker?.ready.then(r=>r.active?.postMessage({token:conectado()?token.v:null})).catch(()=>{});}
-function soltar(m){const el=m.querySelector('video,audio');if(el){el.pause();el.removeAttribute('src');el.load();}if(m._url){URL.revokeObjectURL(m._url);m._url=null;}}
-async function reproducir(m,f){const el=m.querySelector('video,audio');if(!el)return;const esVideo=el.tagName==='VIDEO';
+function soltar(m){if(m._yt){try{m._yt.destroy()}catch{}m._yt=null;}const el=m.querySelector('video,audio');if(el){el.pause();el.removeAttribute('src');el.load();}if(m._url){URL.revokeObjectURL(m._url);m._url=null;}}
+async function reproducir(m,f){if(f.yt)return reproducirYT(m,f);const el=m.querySelector('video,audio');if(!el)return;const esVideo=el.tagName==='VIDEO';
   const fallo=txt=>{if(!m.isConnected||!m.dataset.puesto)return;soltar(m);
     m.innerHTML=esVideo&&!txt?`<iframe src="https://drive.google.com/file/d/${esc(f.id)}/preview" title="${esc(f.name)}" allow="autoplay; fullscreen"></iframe>`:`<div class="doc">${ICONOS[tipoDe(f)]}<p>${esc(txt||'No se ha podido reproducir aquí. Ábrelo en Drive.')}</p></div>`;};
   try{
@@ -351,7 +387,7 @@ function abrirTira(id){const l=estado.lista||[];if(!l.length)return;const t=$('#
     +l.map((f,i)=>{const cap=capituloDe(f.name),url=f.webViewLink||`https://drive.google.com/file/d/${f.id}/view`;
       return `<section class="toma${tipoDe(f)==='video'?' con-mandos':''}" data-toma="${esc(f.id)}"><div class="medio"></div>
       <div class="leyenda"><strong>${esc(f.name)}</strong><span>${[cap!=null&&'Capítulo '+cap,TIPOS[tipoDe(f)][0],`${i+1} de ${l.length}`].filter(Boolean).join(', ')}</span></div>
-      <div class="carril"><button data-accion="compartir" data-id="${esc(f.id)}">${ICO.compartir}Compartir</button><button data-accion="ficha" data-id="${esc(f.id)}">${ICO.ficha}Ficha</button><a href="${esc(url)}" target="_blank" rel="noopener">${ICO.drive}Drive</a></div></section>`;}).join('');
+      <div class="carril"><button data-accion="compartir" data-id="${esc(f.id)}">${ICO.compartir}Compartir</button><button data-accion="ficha" data-id="${esc(f.id)}">${ICO.ficha}Ficha</button><a href="${esc(url)}" target="_blank" rel="noopener">${ICO.drive}${f.yt?'YouTube':'Drive'}</a></div></section>`;}).join('');
   t.classList.remove('oculto');document.body.style.overflow='hidden';
   vigia=new IntersectionObserver(es=>es.forEach(e=>{const m=e.target.querySelector('.medio'),f=l.find(x=>x.id===e.target.dataset.toma);
     if(e.isIntersecting){if(!m.dataset.puesto){m.innerHTML=medioDe(f);m.dataset.puesto='1';reproducir(m,f);}}
@@ -359,11 +395,11 @@ function abrirTira(id){const l=estado.lista||[];if(!l.length)return;const t=$('#
   t.querySelectorAll('.toma').forEach(s=>vigia.observe(s));
   [...t.querySelectorAll('.toma')].find(s=>s.dataset.toma===id)?.scrollIntoView();
 }
-function cerrarTira(){const t=$('#tira');if(!t||t.classList.contains('oculto'))return;vigia?.disconnect();vigia=null;t.innerHTML='';t.classList.add('oculto');document.body.style.overflow='';}
+function cerrarTira(){const t=$('#tira');if(!t||t.classList.contains('oculto'))return;t.querySelectorAll('.medio').forEach(soltar);vigia?.disconnect();vigia=null;t.innerHTML='';t.classList.add('oculto');document.body.style.overflow='';}
 async function accionTira(accion,id,boton){const f=estado.lectura?.files.find(x=>x.id===id);if(!f)return;
   if(accion==='compartir')compartir(f.name,f.webViewLink||`https://drive.google.com/file/d/${f.id}/view`);
   else if(accion==='ficha')abrirPieza(id);
-  else if(accion==='sonido'){const el=boton.closest('.medio').querySelector('video,audio');if(el){el.muted=false;el.play().catch(()=>{});}boton.remove();}
+  else if(accion==='sonido'){const yt=boton.closest('.medio')._yt;if(yt){yt.unMute();yt.playVideo();}const el=boton.closest('.medio').querySelector('video,audio');if(el){el.muted=false;el.play().catch(()=>{});}boton.remove();}
   else if(accion==='escuchar'){if(+f.size>80*1048576){avisar('El audio es muy grande para oírlo aquí. Ábrelo en Drive.');return;}
     const m=boton.closest('.medio');try{boton.disabled=true;boton.textContent='Cargando…';
       const blob=await(await api(`${API}/${f.id}?alt=media&supportsAllDrives=true`)).blob();if(!m.isConnected||!m.dataset.puesto)return;
@@ -374,13 +410,14 @@ async function accionTira(accion,id,boton){const f=estado.lectura?.files.find(x=
 function abrirPieza(id){
   const f=estado.lectura?.files.find(x=>x.id===id);if(!f)return;piezaActual=f;const t=tipoDe(f);
   const grande=f.thumbnailLink?f.thumbnailLink.replace(/=s\d+$/,'=s1600'):'';
-  $('#visor').innerHTML=t==='imagen'&&grande?`<img src="${esc(grande)}" alt="${esc(f.name)}" referrerpolicy="no-referrer">`
+  $('#visor').innerHTML=f.yt?`<iframe src="https://www.youtube.com/embed/${esc(f.id)}?playsinline=1&rel=0" title="${esc(f.name)}" allow="autoplay; fullscreen; encrypted-media" style="width:100%;aspect-ratio:16/9;border:0"></iframe>`:t==='imagen'&&grande?`<img src="${esc(grande)}" alt="${esc(f.name)}" referrerpolicy="no-referrer">`
     :t==='video'&&navigator.onLine?`<iframe src="https://drive.google.com/file/d/${esc(f.id)}/preview" title="${esc(f.name)}" allow="autoplay; fullscreen" style="width:100%;aspect-ratio:16/9;border:0"></iframe>`
     :t==='audio'?`<div class="doc">${ICONOS.audio}<p><button class="boton" id="escuchar">Escuchar aquí</button></p></div>`
     :`<div class="doc">${grande?`<img src="${esc(grande)}" alt="" referrerpolicy="no-referrer" style="max-height:40vh">`:ICONOS[t]}</div>`;
   $('#piezaTitulo').textContent=f.name;
   $('#datosPieza').textContent=[TIPOS[t][0],tamano(+f.size),f.modifiedTime&&'cambiado el '+fecha(f.modifiedTime)].filter(Boolean).join(', ')+'.'+(f.description?' '+f.description:'');
-  $('#abrirPieza').href=f.webViewLink||`https://drive.google.com/file/d/${f.id}/view`;
+  $('#abrirPieza').href=f.webViewLink||`https://drive.google.com/file/d/${f.id}/view`;$('#abrirPieza').textContent=f.yt?'Abrir en YouTube':'Abrir en Drive';
+  if(f.yt)$('#datosPieza').textContent='Vídeo de YouTube'+(f.description?', canal '+f.description:'')+'.';
   $('#dPieza').showModal();
 }
 $('#dPieza').addEventListener('close',()=>{$('#visor').innerHTML='';if(urlAudio){URL.revokeObjectURL(urlAudio);urlAudio=null;}});
@@ -391,7 +428,7 @@ async function escuchar(){const f=piezaActual,b=$('#escuchar');
   catch(e){b.disabled=false;b.textContent='Escuchar aquí';avisar(e instanceof SinSesion?'Conecta con Drive para escuchar el audio.':e.message);}}
 async function compartir(titulo,url){
   try{if(navigator.share){await navigator.share({title:titulo,url});return;}
-    await navigator.clipboard.writeText(url);avisar('Enlace copiado. Lo verá quien tenga permiso en Drive.');}
+    await navigator.clipboard.writeText(url);avisar('Enlace copiado.');}
   catch(e){if(e.name!=='AbortError')avisar('No se pudo compartir el enlace.');}}
 
 /* ---------- Carpetas de la pantalla de inicio ---------- */
@@ -402,14 +439,21 @@ function abrirCarpetaDialogo(c){carpetaEditada=c||null;const f=$('#fCarpeta');f.
   if(c)f.nombre.value=c.nombre;$('#dCarpeta').showModal();}
 $('#fCarpeta').addEventListener('submit',async e=>{const f=$('#fCarpeta'),cs=carpetas();
   if(carpetaEditada){const c=cs.find(x=>x.id===carpetaEditada.id);c.nombre=f.nombre.value.trim()||c.nombre;c.color=f.color.value;guarda.poner('carpetas',cs);avisar('Cambios guardados');return pintarInicio();}
+  const yt=listaDeYouTube(f.enlace.value);
+  if(yt){
+    if(yt.error){e.preventDefault();avisar(yt.error,9000);return;}
+    if(cs.some(c=>c.id===yt.lista)){avisar('Esa lista ya está añadida.');return;}
+    let nombre=f.nombre.value.trim();
+    if(!nombre){try{const r=await fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://www.youtube.com/playlist?list='+yt.lista));if(r.ok)nombre=(await r.json()).title;}catch{}}
+    cs.push({id:yt.lista,yt:true,nombre:nombre||'Lista de YouTube',color:f.color.value||COLORES[0]});guarda.poner('carpetas',cs);location.hash='#/c/'+yt.lista;return;}
   const id=idDeEnlace(f.enlace.value);
-  if(!id){e.preventDefault();avisar('Ese texto no es un enlace de carpeta de Drive. Cópialo desde Drive con «Copiar enlace».',6000);return;}
+  if(!id){e.preventDefault();avisar('Ese texto no es un enlace de lista de YouTube ni de carpeta de Drive.',6000);return;}
   if(cs.some(c=>c.id===id)){avisar('Esa carpeta ya está añadida.');return;}
   let nombre=f.nombre.value.trim();
   if(!nombre){try{nombre=(await datosCarpeta(id)).name;}catch(err){if(!(err instanceof SinSesion)){avisar(err.message,7000);return;}nombre='Carpeta de Drive';}}
   cs.push({id,nombre,color:f.color.value||COLORES[0]});guarda.poner('carpetas',cs);location.hash='#/c/'+id;});
-$('#quitarCarpeta').onclick=()=>{const c=carpetaEditada;if(!confirm(`¿Quitar «${c.nombre}» de la aplicación? La carpeta y sus archivos siguen en Drive.`))return;
-  guarda.poner('carpetas',carpetas().filter(x=>x.id!==c.id));$('#dCarpeta').close();avisar('Carpeta quitada de la aplicación');pintarInicio();};
+$('#quitarCarpeta').onclick=()=>{const c=carpetaEditada;if(!confirm(`¿Quitar «${c.nombre}» de la aplicación? Sus archivos siguen donde están.`))return;
+  guarda.poner('carpetas',carpetas().filter(x=>x.id!==c.id));$('#dCarpeta').close();avisar('Quitada de la aplicación');pintarInicio();};
 
 /* ---------- Conexión ---------- */
 function abrirAjustes(){const f=$('#fAjustes');f.cliente.value=cliente();f.cliente.readOnly=!!CLIENTE_FIJO;
@@ -431,7 +475,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button,[da
   else if(t.dataset.accion)accionTira(t.dataset.accion,t.dataset.id,t);
   else if(t.id==='conectar'){try{await conectar();avisar('Conectado con Drive');pintar();}catch(err){avisar(err.message,7000);}}
   else if(t.id==='abrirAjustes'||t.id==='ajustes')abrirAjustes();
-  else if(t.id==='recargar'){if(conectado())pintarCarpeta(true);else avisar('Conecta con Drive para volver a leer la carpeta.');}
+  else if(t.id==='recargar'){if(conectado()||carpetas().find(c=>c.id===estado.ruta[0])?.yt)pintarCarpeta(true);else avisar('Conecta con Drive para volver a leer la carpeta.');}
   else if(t.id==='escuchar')escuchar();
   else if(t.id==='compartirPieza')compartir(piezaActual.name,piezaActual.webViewLink||`https://drive.google.com/file/d/${piezaActual.id}/view`);
   else if(t.id==='volver')location.hash=estado.ruta.length>1?'#/c/'+estado.ruta.slice(0,-1).join('/'):'#/';});
