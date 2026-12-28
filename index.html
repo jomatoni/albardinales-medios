@@ -113,6 +113,26 @@ dialog h2{font-size:1.25rem}
 .acciones{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 .acciones .izq{margin-right:auto}
 
+/* Tira: las piezas una a una, a pantalla completa, deslizando hacia arriba */
+#tira{position:fixed;inset:0;z-index:8;background:#0d1517;color:#fff;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none}
+#tira::-webkit-scrollbar{display:none}
+.toma{height:100vh;height:100dvh;scroll-snap-align:start;scroll-snap-stop:always;position:relative;display:flex;align-items:center;justify-content:center}
+.toma .medio{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.toma .medio img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.toma .medio iframe{width:100%;height:100%;max-height:calc(100% - 150px);border:0}
+.toma .medio audio{width:calc(100% - 100px);margin-right:70px}
+.toma .medio .doc{text-align:center;padding:24px}.toma .medio .doc svg{width:72px;height:72px}
+.toma .leyenda{position:absolute;left:14px;right:78px;bottom:calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:2px;text-shadow:0 1px 3px #000;pointer-events:none}
+.toma .leyenda strong{font:700 1.05rem/1.25 var(--titulo);overflow-wrap:anywhere}
+.toma .leyenda span{font-size:.85rem;opacity:.9}
+.carril{position:absolute;right:8px;bottom:calc(22px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+.carril button,.carril a{width:56px;min-height:56px;border:0;border-radius:28px;background:rgba(255,255,255,.16);color:#fff;font-size:.68rem;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-decoration:none;padding:6px 0}
+.carril svg{width:24px;height:24px}
+.tira-barra{position:fixed;top:0;left:0;right:0;z-index:9;display:flex;align-items:center;gap:6px;color:#fff;
+  padding:calc(8px + env(safe-area-inset-top)) 8px 22px;background:linear-gradient(rgba(0,0,0,.6),transparent);font-weight:600;pointer-events:none}
+.tira-barra button{pointer-events:auto}
+.tira-barra span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #tostada{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:20;
   background:var(--tinta);color:var(--cal);padding:10px 16px;border-radius:3px;max-width:calc(100vw - 32px);font-size:.95rem}
 @media (prefers-reduced-motion:no-preference){ dialog[open]{animation:entra .16s ease-out} @keyframes entra{from{opacity:0;transform:translateY(8px)}} }
@@ -127,6 +147,7 @@ dialog h2{font-size:1.25rem}
 </header>
 <main id="vista" aria-live="polite"></main>
 <div id="tostada" role="status" class="oculto"></div>
+<div id="tira" class="oculto" aria-label="Piezas una a una"></div>
 
 <dialog id="dCarpeta"><form method="dialog" id="fCarpeta">
   <h2 id="dCarpetaTitulo">Añadir carpeta de Drive</h2>
@@ -228,7 +249,7 @@ let estado={ruta:[],filtro:'todo',q:'',orden:'nombre',lectura:null}, piezaActual
 const nombres=()=>guarda.leer('nombres',{});
 function recordarNombre(id,n){const o=nombres();if(o[id]!==n){o[id]=n;guarda.poner('nombres',o);}}
 addEventListener('hashchange',pintar);
-function pintar(){const m=location.hash.match(/^#\/c\/(.+)$/);
+function pintar(){cerrarTira();const m=location.hash.match(/^#\/c\/(.+)$/);
   if(m){const ruta=m[1].split('/').filter(Boolean);if(carpetas().some(c=>c.id===ruta[0])){
     if(ruta.join()!==estado.ruta.join())Object.assign(estado,{filtro:'todo',q:'',lectura:null});estado.ruta=ruta;return pintarCarpeta();}
     location.hash='#/';return;}
@@ -274,7 +295,7 @@ async function pintarCarpeta(forzar){
     const q=estado.q.trim().toLowerCase(),coincide=f=>!q||(f.name+' '+(f.description||'')).toLowerCase().includes(q);
     const lista=fs.filter(f=>(estado.filtro==='todo'||tipoDe(f)===estado.filtro)&&coincide(f));
     const ord={nombre:(a,b)=>a.name.localeCompare(b.name,'es',{numeric:true}),reciente:(a,b)=>(b.modifiedTime||'').localeCompare(a.modifiedTime||''),capitulo:(a,b)=>(capituloDe(a.name)??1e9)-(capituloDe(b.name)??1e9)||a.name.localeCompare(b.name,'es',{numeric:true})};
-    lista.sort(ord[estado.orden]);
+    lista.sort(ord[estado.orden]);estado.lista=lista;
     const foco=document.activeElement?.id==='buscar';
     h+=`<div class="filtros" role="group" aria-label="Tipo de archivo">`+[['todo','Todo'],['imagen','Imágenes'],['audio','Audio'],['video','Vídeo'],['documento','Documentos']].map(([k,t])=>`<button class="filtro" data-filtro="${k}" aria-pressed="${estado.filtro===k}">${t} ${c[k]||0}</button>`).join('')+`</div>
     <div class="barra"><input id="buscar" type="search" placeholder="Buscar" aria-label="Buscar por nombre en esta carpeta" value="${esc(estado.q)}">
@@ -290,6 +311,39 @@ async function pintarCarpeta(forzar){
     if(foco){const b=$('#buscar');b.focus();b.setSelectionRange(b.value.length,b.value.length);}
   }else $('#vista').innerHTML=h;
 }
+
+/* ---------- Tira: las piezas una a una, a pantalla completa ---------- */
+let vigia=null;
+const ICO={compartir:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13v6h16v-6M12 15V4M7 8l5-5 5 5"/></svg>',
+  ficha:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
+  drive:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>'};
+function medioDe(f){const t=tipoDe(f),grande=f.thumbnailLink?f.thumbnailLink.replace(/=s\d+$/,'=s1600'):'',enLinea=navigator.onLine;
+  return t==='imagen'&&grande&&enLinea?`<img src="${esc(grande)}" alt="${esc(f.name)}" referrerpolicy="no-referrer">`
+    :t==='video'&&enLinea?`<iframe src="https://drive.google.com/file/d/${esc(f.id)}/preview" title="${esc(f.name)}" allow="autoplay; fullscreen"></iframe>`
+    :t==='audio'?`<div class="doc">${ICONOS.audio}<p><button class="boton" data-accion="escuchar" data-id="${esc(f.id)}" style="color:#1B2A33;background:#fff">Escuchar</button></p></div>`
+    :`<div class="doc">${grande&&enLinea?`<img src="${esc(grande)}" alt="" referrerpolicy="no-referrer" style="max-height:50vh;margin:0 auto 12px">`:ICONOS[t]}<p>${enLinea?'Ábrelo en Drive para verlo entero.':'Sin conexión: no se puede mostrar.'}</p></div>`;}
+function abrirTira(id){const l=estado.lista||[];if(!l.length)return;const t=$('#tira');
+  t.innerHTML=`<div class="tira-barra"><button class="icono" id="cerrarTira" aria-label="Volver a la carpeta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><span>${esc($('#titulo').firstChild.textContent)}</span></div>`
+    +l.map((f,i)=>{const cap=capituloDe(f.name),url=f.webViewLink||`https://drive.google.com/file/d/${f.id}/view`;
+      return `<section class="toma" data-toma="${esc(f.id)}"><div class="medio"></div>
+      <div class="leyenda"><strong>${esc(f.name)}</strong><span>${[cap!=null&&'Capítulo '+cap,TIPOS[tipoDe(f)][0],`${i+1} de ${l.length}`].filter(Boolean).join(', ')}</span></div>
+      <div class="carril"><button data-accion="compartir" data-id="${esc(f.id)}">${ICO.compartir}Compartir</button><button data-accion="ficha" data-id="${esc(f.id)}">${ICO.ficha}Ficha</button><a href="${esc(url)}" target="_blank" rel="noopener">${ICO.drive}Drive</a></div></section>`;}).join('');
+  t.classList.remove('oculto');document.body.style.overflow='hidden';
+  vigia=new IntersectionObserver(es=>es.forEach(e=>{const m=e.target.querySelector('.medio'),f=l.find(x=>x.id===e.target.dataset.toma);
+    if(e.isIntersecting){if(!m.dataset.puesto){m.innerHTML=medioDe(f);m.dataset.puesto='1';}}
+    else if(m.dataset.puesto&&tipoDe(f)!=='imagen'){m.innerHTML='';delete m.dataset.puesto;}}),{root:t,threshold:.6});
+  t.querySelectorAll('.toma').forEach(s=>vigia.observe(s));
+  [...t.querySelectorAll('.toma')].find(s=>s.dataset.toma===id)?.scrollIntoView();
+}
+function cerrarTira(){const t=$('#tira');if(!t||t.classList.contains('oculto'))return;vigia?.disconnect();vigia=null;t.innerHTML='';t.classList.add('oculto');document.body.style.overflow='';}
+async function accionTira(accion,id,boton){const f=estado.lectura?.files.find(x=>x.id===id);if(!f)return;
+  if(accion==='compartir')compartir(f.name,f.webViewLink||`https://drive.google.com/file/d/${f.id}/view`);
+  else if(accion==='ficha')abrirPieza(id);
+  else if(accion==='escuchar'){if(+f.size>80*1048576){avisar('El audio es muy grande para oírlo aquí. Ábrelo en Drive.');return;}
+    const m=boton.closest('.medio');try{boton.disabled=true;boton.textContent='Cargando…';
+      const blob=await(await api(`${API}/${f.id}?alt=media&supportsAllDrives=true`)).blob();if(!m.isConnected||!m.dataset.puesto)return;
+      const a=document.createElement('audio');a.controls=true;a.autoplay=true;a.src=URL.createObjectURL(blob);m.replaceChildren(a);}
+    catch(e){boton.disabled=false;boton.textContent='Escuchar';avisar(e instanceof SinSesion?'Conecta con Drive para escuchar el audio.':e.message);}}}
 
 /* ---------- Ficha de un archivo ---------- */
 function abrirPieza(id){
@@ -347,7 +401,9 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button,[da
   else if(t.matches('[data-nueva]'))abrirCarpetaDialogo();
   else if(t.dataset.editar)abrirCarpetaDialogo(carpetas().find(c=>c.id===t.dataset.editar));
   else if(t.dataset.filtro){estado.filtro=t.dataset.filtro;pintarCarpeta();}
-  else if(t.dataset.pieza)abrirPieza(t.dataset.pieza);
+  else if(t.dataset.pieza)abrirTira(t.dataset.pieza);
+  else if(t.id==='cerrarTira')cerrarTira();
+  else if(t.dataset.accion)accionTira(t.dataset.accion,t.dataset.id,t);
   else if(t.id==='conectar'){try{await conectar();avisar('Conectado con Drive');pintar();}catch(err){avisar(err.message,7000);}}
   else if(t.id==='abrirAjustes'||t.id==='ajustes')abrirAjustes();
   else if(t.id==='recargar'){if(conectado())pintarCarpeta(true);else avisar('Conecta con Drive para volver a leer la carpeta.');}

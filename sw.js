@@ -1,5 +1,5 @@
 // Guarda la aplicación para que funcione sin conexión. Sube VERSION al publicar cambios.
-const VERSION = 'medios-v2';
+const VERSION = 'medios-v3';
 const ARCHIVOS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
