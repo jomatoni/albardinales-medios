@@ -1,5 +1,5 @@
 // Guarda la aplicación para que funcione sin conexión. Sube VERSION al publicar cambios.
-const VERSION = 'medios-v5';
+const VERSION = 'medios-v6';
 const SESION = 'medios-sesion';
 const ARCHIVOS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 let token = null;

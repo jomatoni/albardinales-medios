@@ -307,6 +307,7 @@ function pintarInicio(){
     return `<li><a class="caja" href="#/c/${esc(c.id)}" style="--c:${esc(c.color)};color:inherit;text-decoration:none"><span class="banda"></span><span class="cuerpo"><h2 style="padding-right:50px">${esc(c.nombre)}</h2><span class="recuento">${l?recuento(l.files):(c.yt?'Lista de YouTube':'Sin leer todavía')}</span></span>${l?`<span class="sello" aria-hidden="true">${l.files.length}</span>`:''}</a><button class="boton" data-editar="${esc(c.id)}" style="margin-top:6px;border-width:1px">Cambiar nombre o quitar</button></li>`;}).join('')+`</ul>`;
   else h+=`<div class="vacio"><h2>Añade las listas de las noveli@s</h2><p>Copia en YouTube el enlace de una lista de reproducción y pégalo aquí: sus vídeos se verán uno a uno, a pantalla completa. Las imágenes, audios y documentos pueden seguir en carpetas de Drive.</p><button class="boton principal" data-nueva>${ICONOS.mas}Añadir lista de YouTube</button></div>`;
   h+=`<p class="aviso">Los vídeos están en YouTube y el resto de archivos en Google Drive. La aplicación solo los muestra: para subir, cambiar o borrar, usa YouTube o Drive. El material de Albardinales está hecho con herramientas de IA.</p>`;
+  if(instalador)h+=`<div class="vacio" style="margin-top:16px"><p>Puedes tener la aplicación en la pantalla de inicio del móvil, como cualquier otra.</p><button class="boton principal" id="instalar">Instalar la aplicación</button></div>`;
   if(cs.length)h+=`<button class="boton principal flotante" data-nueva>${ICONOS.mas}Añadir lista o carpeta</button>`;
   $('#vista').innerHTML=h;
 }
@@ -472,6 +473,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button,[da
   else if(t.dataset.filtro){estado.filtro=t.dataset.filtro;pintarCarpeta();}
   else if(t.dataset.pieza)abrirTira(t.dataset.pieza);
   else if(t.id==='cerrarTira')cerrarTira();
+  else if(t.id==='instalar'){const i=instalador;instalador=null;i.prompt();const r=await i.userChoice;avisar(r.outcome==='accepted'?'Aplicación instalada':'Instalación cancelada');pintar();}
   else if(t.dataset.accion)accionTira(t.dataset.accion,t.dataset.id,t);
   else if(t.id==='conectar'){try{await conectar();avisar('Conectado con Drive');pintar();}catch(err){avisar(err.message,7000);}}
   else if(t.id==='abrirAjustes'||t.id==='ajustes')abrirAjustes();
@@ -482,6 +484,10 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button,[da
 document.addEventListener('input',e=>{if(e.target.id==='buscar'){estado.q=e.target.value;clearTimeout(pintar.t);pintar.t=setTimeout(pintarCarpeta,180);}});
 document.addEventListener('change',e=>{if(e.target.id==='orden'){estado.orden=e.target.value;pintarCarpeta();}});
 
+/* Chrome avisa cuando la aplicación se puede instalar: se guarda el aviso para ofrecer un botón propio. */
+let instalador=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();instalador=e;if(!estado.ruta.length)pintarInicio();});
+addEventListener('appinstalled',()=>{instalador=null;if(!estado.ruta.length)pintarInicio();});
 pintar();
 try{indexedDB.deleteDatabase('albardinales-medios')}catch{}
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').then(avisarSesionAlSW).catch(()=>{});
