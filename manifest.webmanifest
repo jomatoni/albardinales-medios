@@ -1,7 +1,7 @@
 {
   "name": "Medios de las noveli@s de Albardinales",
   "short_name": "Medios",
-  "description": "Imágenes, audios, vídeos y documentos de cada noveli@, guardados en el dispositivo.",
+  "description": "Imágenes, audios, vídeos y documentos de cada noveli@, guardados en Google Drive.",
   "lang": "es",
   "start_url": "./index.html",
   "scope": "./",
