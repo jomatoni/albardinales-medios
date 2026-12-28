@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+function cerrarTira(){const t=$('#tira');if(!t||t.classList.contains('oculto'))return;t.querySelectorAll('.medio').forEach(soltar);<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
@@ -116,9 +116,12 @@ dialog h2{font-size:1.25rem}
 /* Tira: las piezas una a una, a pantalla completa, deslizando hacia arriba */
 #tira{position:fixed;inset:0;z-index:8;background:#0d1517;color:#fff;overflow-y:auto;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none}
 #tira::-webkit-scrollbar{display:none}
-.toma{height:100vh;height:100dvh;scroll-snap-align:start;scroll-snap-stop:always;position:relative;display:flex;align-items:center;justify-content:center}
-.toma .medio{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.toma{width:100%;overflow:hidden;height:100%;scroll-snap-align:start;scroll-snap-stop:always;position:relative;display:flex;align-items:center;justify-content:center}
+.toma .medio{position:relative;min-width:0;min-height:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
 .toma .medio img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.toma .medio video{width:100%;height:100%;object-fit:contain;background:#000}
+.toma.con-mandos .leyenda{bottom:calc(84px + env(safe-area-inset-bottom))}
+.toma.con-mandos .carril{bottom:calc(150px + env(safe-area-inset-bottom))}
 .toma .medio iframe{width:100%;height:100%;max-height:calc(100% - 150px);border:0}
 .toma .medio audio{width:calc(100% - 100px);margin-right:70px}
 .toma .medio .doc{text-align:center;padding:24px}.toma .medio .doc svg{width:72px;height:72px}
@@ -224,7 +227,7 @@ async function conectar(){
   await cargarGIS();
   return new Promise((ok,ko)=>{google.accounts.oauth2.initTokenClient({client_id:cliente(),scope:PERMISO,
     callback:r=>{if(r.error)return ko(new Error('Google no ha dado permiso: '+r.error));
-      token={v:r.access_token,exp:Date.now()+(r.expires_in-60)*1000};sessionStorage.setItem('token',JSON.stringify(token));ok();},
+      token={v:r.access_token,exp:Date.now()+(r.expires_in-60)*1000};sessionStorage.setItem('token',JSON.stringify(token));avisarSesionAlSW();ok();},
     error_callback:e=>ko(new Error(e.type==='popup_closed'?'Has cerrado la ventana de Google sin terminar.':'No se pudo abrir la ventana de Google. Permite las ventanas emergentes para esta página.'))
   }).requestAccessToken({prompt:''});});
 }
@@ -319,19 +322,40 @@ const ICO={compartir:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
   drive:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>'};
 function medioDe(f){const t=tipoDe(f),grande=f.thumbnailLink?f.thumbnailLink.replace(/=s\d+$/,'=s1600'):'',enLinea=navigator.onLine;
   return t==='imagen'&&grande&&enLinea?`<img src="${esc(grande)}" alt="${esc(f.name)}" referrerpolicy="no-referrer">`
+    :t==='video'&&enLinea&&conectado()?`<video playsinline controls preload="auto"></video>`
     :t==='video'&&enLinea?`<iframe src="https://drive.google.com/file/d/${esc(f.id)}/preview" title="${esc(f.name)}" allow="autoplay; fullscreen"></iframe>`
+    :t==='audio'&&enLinea&&conectado()?`<div class="doc">${ICONOS.audio}<audio controls preload="auto" style="display:block;width:min(260px,70vw);margin:18px auto 0"></audio></div>`
     :t==='audio'?`<div class="doc">${ICONOS.audio}<p><button class="boton" data-accion="escuchar" data-id="${esc(f.id)}" style="color:#1B2A33;background:#fff">Escuchar</button></p></div>`
     :`<div class="doc">${grande&&enLinea?`<img src="${esc(grande)}" alt="" referrerpolicy="no-referrer" style="max-height:50vh;margin:0 auto 12px">`:ICONOS[t]}<p>${enLinea?'Ábrelo en Drive para verlo entero.':'Sin conexión: no se puede mostrar.'}</p></div>`;}
+/* Vídeo y audio que arrancan solos. El archivo se pide a Drive con la sesión del usuario:
+   si la aplicación ya está guardada en el dispositivo, sw.js lo sirve por trozos (empieza enseguida y deja avanzar);
+   si no, se descarga entero antes de empezar. */
+const rutaMedio=id=>new URL('drive-medio/'+id,location.href).href;
+function avisarSesionAlSW(){navigator.serviceWorker?.ready.then(r=>r.active?.postMessage({token:conectado()?token.v:null})).catch(()=>{});}
+function soltar(m){const el=m.querySelector('video,audio');if(el){el.pause();el.removeAttribute('src');el.load();}if(m._url){URL.revokeObjectURL(m._url);m._url=null;}}
+async function reproducir(m,f){const el=m.querySelector('video,audio');if(!el)return;const esVideo=el.tagName==='VIDEO';
+  const fallo=txt=>{if(!m.isConnected||!m.dataset.puesto)return;soltar(m);
+    m.innerHTML=esVideo&&!txt?`<iframe src="https://drive.google.com/file/d/${esc(f.id)}/preview" title="${esc(f.name)}" allow="autoplay; fullscreen"></iframe>`:`<div class="doc">${ICONOS[tipoDe(f)]}<p>${esc(txt||'No se ha podido reproducir aquí. Ábrelo en Drive.')}</p></div>`;};
+  try{
+    if(navigator.serviceWorker?.controller){el.onerror=()=>fallo(conectado()?'':'Conecta con Drive para reproducirlo.');el.src=rutaMedio(f.id);}
+    else{if(+f.size>120*1048576)return fallo('');
+      const blob=await(await api(`${API}/${f.id}?alt=media&supportsAllDrives=true`)).blob();if(!m.isConnected||!m.dataset.puesto)return;
+      el.onerror=()=>fallo('');m._url=URL.createObjectURL(new Blob([blob],{type:f.mimeType}));el.src=m._url;}
+    try{await el.play();}
+    catch(e){if(e.name!=='NotAllowedError')return;el.muted=true;try{await el.play();
+      m.insertAdjacentHTML('beforeend',`<button class="boton" data-accion="sonido" data-id="${esc(f.id)}" style="position:absolute;top:calc(64px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);color:#1B2A33;background:#fff">Activar el sonido</button>`);}catch{}}
+  }catch(e){fallo(e instanceof SinSesion?'Conecta con Drive para reproducirlo.':'');}}
+
 function abrirTira(id){const l=estado.lista||[];if(!l.length)return;const t=$('#tira');
   t.innerHTML=`<div class="tira-barra"><button class="icono" id="cerrarTira" aria-label="Volver a la carpeta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><span>${esc($('#titulo').firstChild.textContent)}</span></div>`
     +l.map((f,i)=>{const cap=capituloDe(f.name),url=f.webViewLink||`https://drive.google.com/file/d/${f.id}/view`;
-      return `<section class="toma" data-toma="${esc(f.id)}"><div class="medio"></div>
+      return `<section class="toma${tipoDe(f)==='video'?' con-mandos':''}" data-toma="${esc(f.id)}"><div class="medio"></div>
       <div class="leyenda"><strong>${esc(f.name)}</strong><span>${[cap!=null&&'Capítulo '+cap,TIPOS[tipoDe(f)][0],`${i+1} de ${l.length}`].filter(Boolean).join(', ')}</span></div>
       <div class="carril"><button data-accion="compartir" data-id="${esc(f.id)}">${ICO.compartir}Compartir</button><button data-accion="ficha" data-id="${esc(f.id)}">${ICO.ficha}Ficha</button><a href="${esc(url)}" target="_blank" rel="noopener">${ICO.drive}Drive</a></div></section>`;}).join('');
   t.classList.remove('oculto');document.body.style.overflow='hidden';
   vigia=new IntersectionObserver(es=>es.forEach(e=>{const m=e.target.querySelector('.medio'),f=l.find(x=>x.id===e.target.dataset.toma);
-    if(e.isIntersecting){if(!m.dataset.puesto){m.innerHTML=medioDe(f);m.dataset.puesto='1';}}
-    else if(m.dataset.puesto&&tipoDe(f)!=='imagen'){m.innerHTML='';delete m.dataset.puesto;}}),{root:t,threshold:.6});
+    if(e.isIntersecting){if(!m.dataset.puesto){m.innerHTML=medioDe(f);m.dataset.puesto='1';reproducir(m,f);}}
+    else if(m.dataset.puesto&&tipoDe(f)!=='imagen'){soltar(m);m.innerHTML='';delete m.dataset.puesto;}}),{root:t,threshold:.6});
   t.querySelectorAll('.toma').forEach(s=>vigia.observe(s));
   [...t.querySelectorAll('.toma')].find(s=>s.dataset.toma===id)?.scrollIntoView();
 }
@@ -339,6 +363,7 @@ function cerrarTira(){const t=$('#tira');if(!t||t.classList.contains('oculto'))r
 async function accionTira(accion,id,boton){const f=estado.lectura?.files.find(x=>x.id===id);if(!f)return;
   if(accion==='compartir')compartir(f.name,f.webViewLink||`https://drive.google.com/file/d/${f.id}/view`);
   else if(accion==='ficha')abrirPieza(id);
+  else if(accion==='sonido'){const el=boton.closest('.medio').querySelector('video,audio');if(el){el.muted=false;el.play().catch(()=>{});}boton.remove();}
   else if(accion==='escuchar'){if(+f.size>80*1048576){avisar('El audio es muy grande para oírlo aquí. Ábrelo en Drive.');return;}
     const m=boton.closest('.medio');try{boton.disabled=true;boton.textContent='Cargando…';
       const blob=await(await api(`${API}/${f.id}?alt=media&supportsAllDrives=true`)).blob();if(!m.isConnected||!m.dataset.puesto)return;
@@ -393,7 +418,7 @@ function abrirAjustes(){const f=$('#fAjustes');f.cliente.value=cliente();f.clien
 $('#fAjustes').addEventListener('submit',e=>{const v=$('#fAjustes').cliente.value.trim();
   if(v&&!/\.apps\.googleusercontent\.com$/.test(v)){e.preventDefault();avisar('El identificador tiene que terminar en apps.googleusercontent.com.',6000);return;}
   if(!CLIENTE_FIJO)guarda.poner('cliente',v);pintar();});
-$('#desconectar').onclick=()=>{if(token&&window.google)google.accounts.oauth2.revoke(token.v,()=>{});token=null;sessionStorage.removeItem('token');$('#dAjustes').close();avisar('Sesión de Drive cerrada');pintar();};
+$('#desconectar').onclick=()=>{if(token&&window.google)google.accounts.oauth2.revoke(token.v,()=>{});token=null;sessionStorage.removeItem('token');avisarSesionAlSW();$('#dAjustes').close();avisar('Sesión de Drive cerrada');pintar();};
 
 /* ---------- Eventos ---------- */
 document.addEventListener('click',async e=>{const t=e.target.closest('button,[data-cerrar]');if(!t)return;
@@ -415,7 +440,7 @@ document.addEventListener('change',e=>{if(e.target.id==='orden'){estado.orden=e.
 
 pintar();
 try{indexedDB.deleteDatabase('albardinales-medios')}catch{}
-if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').then(avisarSesionAlSW).catch(()=>{});
 </script>
 </body>
 </html>
