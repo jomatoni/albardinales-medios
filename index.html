@@ -485,6 +485,9 @@ document.addEventListener('input',e=>{if(e.target.id==='buscar'){estado.q=e.targ
 document.addEventListener('change',e=>{if(e.target.id==='orden'){estado.orden=e.target.value;pintarCarpeta();}});
 
 /* Chrome avisa cuando la aplicación se puede instalar: se guarda el aviso para ofrecer un botón propio. */
+/* Carpetas que vienen puestas: se añaden una sola vez en cada dispositivo; si se quitan, no vuelven. */
+const DE_SERIE=[{id:'1GFAmel0JE19k47QTcblR0QQ4MdXL9L5e',nombre:'Albardinales TV',color:COLORES[1]}];
+if(!guarda.leer('serie1',false)){const cs=carpetas();DE_SERIE.forEach(c=>{if(!cs.some(x=>x.id===c.id))cs.push(c);});guarda.poner('carpetas',cs);guarda.poner('serie1',true);}
 let instalador=null;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();instalador=e;if(!estado.ruta.length)pintarInicio();});
 addEventListener('appinstalled',()=>{instalador=null;if(!estado.ruta.length)pintarInicio();});
